@@ -699,7 +699,14 @@ collecting it, so for a moment it holds about twice what it reserved, and Lance
 scans, caches and the allocator need room besides. That is why the default
 pool is a quarter of the memory limit. A hash join's build side cannot spill:
 a query whose build sides together exceed the pool fails with
-<code>resources_exhausted</code>, while aggregations and sorts spill to <code>SQL_SPILL_DIR</code>.</p>
+<code>resources_exhausted</code>, while aggregations and sorts spill to <code>SQL_SPILL_DIR</code>.
+Nested-loop joins (the plan for a join without an equality condition, such as
+<code>ON a.x &lt; b.y</code>) and cross joins hold their build side the same way. DataFusion
+54 can instead run a nested-loop join whose build side does not fit in chunks,
+reading its other side again for each chunk, but over several partitions that
+returns wrong rows for LEFT, LEFT SEMI, LEFT ANTI and LEFT MARK joins and takes
+memory beyond the query's limit, so the engine fails such a query with
+<code>resources_exhausted</code> instead.</p>
 <p>Operators that can spill (sorts, aggregations, repartitions), once they hold
 memory, spill before they take the last eighth of the pool, or of a query's
 <code>SQL_QUERY_MEMORY_LIMIT_BYTES</code>. That eighth stays for reservations that cannot
@@ -2376,7 +2383,7 @@ produced and delivered, and where the query ran:</p>
 </tr>
 <tr>
 <td><code>stages</code></td>
-<td>For a completed distributed query (for a staged query that did not complete, the stages it committed), per stage: <code>stage</code>, <code>tasks</code> (and <code>planned_tasks</code> when adaptive coalescing ran it as fewer), the rows its tasks produced (<code>output_rows</code>, and <code>min_task_rows</code>/<code>max_task_rows</code> over its tasks, which show skew) and its <code>shuffle_bytes</code>.</td>
+<td>For a completed distributed query (for a staged query that did not complete, the stages it committed), per stage: <code>stage</code>, <code>tasks</code> (and <code>planned_tasks</code> when adaptive staged execution ran it as other tasks: fewer when it coalesced them, more when it split skewed ones), the rows its tasks produced (<code>output_rows</code>, and <code>min_task_rows</code>/<code>max_task_rows</code> over its tasks, which show skew), its <code>shuffle_bytes</code>, and the time its tasks took. <code>task_compute_ms</code> is DataFusion's operator time (<code>elapsed_compute</code>) of its tasks in whole milliseconds, with <code>min_task_compute_ms</code>/<code>max_task_compute_ms</code> for the tasks with the least and the most; operator times can overlap, so this is neither CPU nor wall time, and it is absent when no task reported it. For a staged query, <code>min_task_ms</code>/<code>max_task_ms</code> are the wall times of the shortest and the longest task, from the start of the attempt the stage committed to the owner receiving its output (absent for a stage read from the stage cache).</td>
 </tr>
 <tr>
 <td><code>adaptive</code></td>
