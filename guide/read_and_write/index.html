@@ -945,9 +945,20 @@ filters. Other scan split restrictions still apply.</p>
 <code>DISTINCT</code>. For example, <code>COUNT(price ORDER BY ts)</code> and <code>AVG(price ORDER BY ts)</code>
 both include a non-null price even when <code>ts</code> is null. As in a single scan,
 Lance validates the sort keys but does not sort the inputs. Floating-point
-sums and means can still round differently across splits. Ordering the
-whole scan and splitting order-sensitive aggregates such as <code>FIRST_VALUE</code>
-remain unsupported.</p>
+sums and means can still round differently across splits.</p>
+<p><code>FIRST_VALUE</code> and <code>LAST_VALUE</code> require an <code>ORDER BY</code> inside the aggregate.
+For example, <code>FIRST_VALUE(price ORDER BY ts ASC NULLS LAST, id ASC)</code>
+returns the price at the earliest timestamp. A unique <code>id</code> breaks ties.
+Without a unique final key, any row tied for first or last can win.
+Workers send the candidate value and its sort keys, so their batches can
+arrive in any order.</p>
+<p><code>NULLS LAST</code> places rows with a null timestamp last. A null price on
+the winning row still yields null. Use <code>IGNORE NULLS</code> in the DataFusion
+expression to skip rows with a null price. A measure's <code>FILTER</code> applies
+before it selects a candidate. If no row qualifies, the result is null.</p>
+<p>Split plans for these two functions do not support <code>DISTINCT</code> or sort keys
+containing Arrow unions. Ordering the whole scan remains unsupported, and
+result groups can arrive in any order.</p>
 <p>Each worker opens the same dataset version and configures the same
 scanner. It sends every batch from <code>execute_aggregate_split</code> to the
 coordinator, which calls <code>merge</code> once for the whole plan. For example,
@@ -1029,6 +1040,16 @@ The <code>MIN</code> and <code>MAX</code> rules apply with or without <code>DIST
   duration returns that same duration without overflowing. The result
   keeps the input unit and truncates fractional units toward zero.</li>
 </ul>
+<p>In Substrait plans, omit function options for <code>FIRST_VALUE</code> and <code>LAST_VALUE</code>
+to use the default <code>RESPECT NULLS</code> behavior. This also applies to single
+scans in Java using <code>ScanOptions.Builder.substraitAggregate</code>. Lance now
+rejects options it previously ignored, including an explicit <code>RESPECT_NULLS</code>.</p>
+<p>To skip null prices in <code>FIRST_VALUE(price ORDER BY ts, id)</code>, set
+<code>Measure.filter</code> to <code>is_not_null(price)</code> in the Substrait plan. This gives
+the same result as <code>IGNORE NULLS</code> and also works for <code>LAST_VALUE</code>. Combine
+the predicate with any existing measure filter using <code>AND</code>. Filtering only
+the measure preserves other aggregates and keeps groups where every price
+is null.</p>
 <h3 id="count-matches-while-reading-a-page-in-rust">Count matches while reading a page in Rust<a class="headerlink" href="#count-matches-while-reading-a-page-in-rust" title="Permanent link">&para;</a></h3>
 <p>Use <code>Scanner::try_into_stream_with_metadata</code> when a caller needs both a page
 and the number of matching rows. Both refer to the same dataset version.
