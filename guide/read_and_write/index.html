@@ -264,6 +264,8 @@
     <a href="../observability/">Observability</a>
         
     <a href="../update_join/">Update Join Strategies</a>
+        
+    <a href="../compaction/">Compaction Algorithm</a>
       </div>
     </details>
       
@@ -1251,7 +1253,9 @@ column.</p>
 <code>decimal_col &lt; 0.055</code>, is compared exactly with the digits as written; it is not
 rounded to the column's scale or converted to a float. A number whose digits as
 written do not fit a 256-bit decimal, such as <code>1e-80</code> or <code>1e200</code>, is not
-supported.</p>
+supported. Arithmetic on plain numbers, such as <code>decimal_col &gt; 0.1 + 0.2</code>, is
+evaluated in floating point first and then compared as the shortest decimal
+that rounds to the result.</p>
 <p>For timestamp columns, the precision can be specified as a number in the type
 parameter. Microsecond precision (6) is the default.</p>
 <table>
@@ -1506,7 +1510,9 @@ deleted rows.</p>
 <code>target_rows_per_fragment</code> to <code>dataset.optimize.compact_files(...)</code>,
 Lance will skip any fragments that are already above that row count, and rewrite
 others. Fragments will be merged according to their fragment ids, so the inherent
-ordering of the data will be preserved.</p>
+ordering of the data will be preserved. See <a href="../compaction/">Compaction Algorithm</a>
+for details on candidate selection, boundary splitting, source budgets, and
+re-encode vs. binary copy execution.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Compaction creates a new version of the table, or two when it both
@@ -1826,10 +1832,10 @@ older than a specified duration.</p>
 </span></code></pre></div>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>Auto cleanup runs as part of the commit path. If your writer does not have
-delete permissions, or you are doing high-frequency writes where the extra
-latency matters, pass <code>skip_auto_cleanup=True</code> to <code>write_dataset</code> to skip it
-on a per-write basis.</p>
+<p>The Python <code>lance.write_dataset</code> API has no per-write option to skip
+automatic cleanup. If cleanup should run outside your write path, use
+<code>ds.optimize.disable_auto_cleanup()</code> to turn it off for the dataset and
+<a href="#other-cleanup-strategies">run cleanup separately</a>.</p>
 </div>
 <h3 id="other-cleanup-strategies">Other cleanup strategies<a class="headerlink" href="#other-cleanup-strategies" title="Permanent link">&para;</a></h3>
 <p>It is common to run cleanup as a periodic background task on a dedicated server
